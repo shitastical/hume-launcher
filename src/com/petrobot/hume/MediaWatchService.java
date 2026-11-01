@@ -29,6 +29,9 @@ import java.util.Map;
  * launchers, so instead this listens to the media sessions apps publish while they play (title,
  * artwork, position) and remembers the latest per title. Requires notification-listener access:
  *   adb shell cmd notification allow_listener com.petrobot.hume/com.petrobot.hume.MediaWatchService
+ *
+ * <p>An app that publishes no session at all — MovieBox Pro — is read off its own screen instead
+ * by {@link ScreenWatch}, which records through {@link Store#recordScreen}.
  */
 public class MediaWatchService extends NotificationListenerService {
 
@@ -113,6 +116,15 @@ public class MediaWatchService extends NotificationListenerService {
         static final String APP_ART = "app_";
         /** Title lookups per shelf load: a couple of seconds at most, and the rest follow later. */
         static final int LOOKUPS = 5;
+        /**
+         * Which matcher wrote a card's {@code looked} flag. Builds before 8.2.2 stored a plain
+         * true, so a card they could not picture was never asked about again; the flag carries a
+         * version now, and raising it re-asks those cards once, which is how a matcher fix reaches
+         * titles already sitting on the shelf with a placeholder. 8.2.5 raised it: a card read off
+         * MovieBox's screen now says whether it is a show or a film, which settles namesakes the
+         * name alone could not ("Mystery Science Theater 3000" is a series and a film).
+         */
+        static final int LOOKED = 3;
 
         /**
          * Whether a card is still the app's own plate rather than a picture of the title. Those are
@@ -254,9 +266,51 @@ public class MediaWatchService extends NotificationListenerService {
                 // then swaps in the title's own poster, if one can be found.
                 if (art.isEmpty()) art = appArt(c, pkg);
                 // Whether that poster lookup has run already, so a shelf load does not repeat it.
-                boolean looked = prev != null && prev.optBoolean("looked");
+                boolean looked = prev != null && prev.optInt("looked", 0) >= LOOKED;
                 JSONObject e = new JSONObject().put("key", key).put("pkg", pkg).put("title", title).put("sub", sub)
-                        .put("art", art).put("pos", pos).put("dur", dur).put("mid", mid).put("looked", looked)
+                        .put("art", art).put("pos", pos).put("dur", dur).put("mid", mid)
+                        .put("looked", looked ? LOOKED : 0)
+                        .put("ts", System.currentTimeMillis());
+                JSONArray res = new JSONArray().put(e);
+                for (int i = 0; i < out.length() && res.length() < MAX; i++) res.put(out.get(i));
+                write(c, res);
+            } catch (Exception ignored) {
+            }
+        }
+
+        /**
+         * Records a title seen on an app's own screen rather than announced (see {@link ScreenWatch}).
+         * There is no session behind these, so no position and no artwork: the card is named by the
+         * app's screen, and {@link #resolveArt} pictures it by name like any app that publishes none.
+         * A title already on the shelf keeps its poster and its flag, so browsing MovieBox again does
+         * not throw away a lookup that has already run.
+         */
+        static synchronized void recordScreen(Context c, String pkg, String title, String sub) {
+            if (title == null || pkg == null) return;
+            title = title.trim();
+            if (title.isEmpty()) return;
+            String key = pkg + "|" + title;
+            JSONArray old = read(c);
+            JSONArray out = new JSONArray();
+            JSONObject prev = null;
+            for (int i = 0; i < old.length(); i++) {
+                JSONObject o = old.optJSONObject(i);
+                if (o == null) continue;
+                if (key.equals(o.optString("key"))) prev = o;
+                else out.put(o);
+            }
+            // Seen a moment ago: nothing has changed on screen worth writing again.
+            if (prev != null && System.currentTimeMillis() - prev.optLong("ts", 0) < 60000) return;
+            try {
+                String label = sub == null ? "" : sub.trim();
+                JSONObject e = new JSONObject().put("key", key).put("pkg", pkg).put("title", title)
+                        .put("sub", label.isEmpty() && prev != null ? prev.optString("sub") : label)
+                        .put("art", prev != null ? prev.optString("art") : "")
+                        // An episode badge is the screen saying "series"; no badge, a film. The
+                        // poster lookup needs that to tell two titles of one name apart.
+                        .put("kind", label.isEmpty() ? Suggestions.KIND_MOVIE : Suggestions.KIND_SHOW)
+                        .put("pos", -1).put("dur", 0).put("mid", "")
+                        .put("looked", prev != null ? prev.optInt("looked", 0) : 0)
                         .put("ts", System.currentTimeMillis());
                 JSONArray res = new JSONArray().put(e);
                 for (int i = 0; i < out.length() && res.length() < MAX; i++) res.put(out.get(i));
@@ -274,8 +328,8 @@ public class MediaWatchService extends NotificationListenerService {
          * <p>Runs on the caller's thread ({@link #list} is read off the main thread), a few titles at
          * a time: a shelf load waits for those lookups, so the count stays small and the rest are
          * picked up on later loads. A title that was found, or that the catalogue does not have,
-         * is marked looked so it is never asked about again; if the network is down the batch stops
-         * and nothing is marked, so the next load tries again.
+         * is marked looked so it is never asked about again by this matcher; if the network is down
+         * the batch stops and nothing is marked, so the next load tries again.
          */
         static synchronized void resolveArt(Context c) {
             JSONArray a = read(c);
@@ -284,11 +338,11 @@ public class MediaWatchService extends NotificationListenerService {
             try {
                 for (int i = 0; i < a.length() && tries < LOOKUPS; i++) {
                     JSONObject o = a.optJSONObject(i);
-                    if (o == null || o.optBoolean("looked") || !needsArt(o.optString("art"))) continue;
+                    if (o == null || o.optInt("looked", 0) >= LOOKED || !needsArt(o.optString("art"))) continue;
                     tries++;
-                    String poster = Suggestions.poster(o.optString("title"), o.optLong("dur", 0));
+                    String poster = Suggestions.poster(o.optString("title"), o.optLong("dur", 0), kindOf(o));
                     if (poster == null) break;  // could not ask: try again on the next load
-                    o.put("looked", true);
+                    o.put("looked", LOOKED);
                     if (poster.isEmpty()) {
                         android.util.Log.i("TvHome", "no poster for \"" + o.optString("title") + "\"");
                     } else {
@@ -302,6 +356,18 @@ public class MediaWatchService extends NotificationListenerService {
             }
             if (tries > 0) android.util.Log.i("TvHome", "continue watching posters: " + found + "/" + tries);
             if (changed) write(c, a);
+        }
+
+        /**
+         * What a card is: the kind it was recorded with, or — for a card stored before the kind was
+         * — what its episode badge says. A badge means MovieBox drew a series; no badge and an old
+         * entry says nothing either way, so the lookup stays strict for those.
+         */
+        static int kindOf(JSONObject o) {
+            int kind = o.optInt("kind", Suggestions.KIND_ANY);
+            if (kind != Suggestions.KIND_ANY) return kind;
+            return o.optString("sub").matches("(?i)s\\d+\\s*e\\d+.*")
+                    ? Suggestions.KIND_SHOW : Suggestions.KIND_ANY;
         }
 
         /** Drops entries last played more than 7 days ago (and their saved artwork). */
@@ -387,7 +453,10 @@ public class MediaWatchService extends NotificationListenerService {
                 "com.google.android.youtube.tvunplugged", "com.plexapp.android",
                 "org.jellyfin.androidtv", "org.xbmc.kodi",
                 // Nuvio's older builds shipped under this package; still a Nuvio install.
-                "com.nuvio.tv"};
+                "com.nuvio.tv",
+                // MovieBox Pro publishes no media session, so its titles are read off its own
+                // cards instead (ScreenWatch). Listed here so it is offered before it has any.
+                ScreenWatch.PKG};
 
         /** Whether this is an app Continue Watching can read a media session from. */
         static boolean mediaApp(String pkg) {

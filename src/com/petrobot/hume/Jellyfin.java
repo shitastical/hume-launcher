@@ -119,7 +119,7 @@ final class Jellyfin {
             Suggestions.changed(c);
             return null;
         } catch (HttpStatus e) {
-            if (e.code == 401 || e.code == 400) return "Wrong username or password";
+            if (e.code == 401) return "Wrong username or password";
             if (e.code == 404) return "No Jellyfin server answered at that address";
             return "The server answered " + e.code;
         } catch (Exception e) {
@@ -338,8 +338,7 @@ final class Jellyfin {
         con.setRequestMethod("POST");
         con.setRequestProperty("Accept", "application/json");
         con.setRequestProperty("Content-Type", "application/json");
-        con.setRequestProperty("X-Emby-Authorization", authHeader(c));
-        if (token != null && !token.isEmpty()) con.setRequestProperty("X-Emby-Token", token);
+        con.setRequestProperty("Authorization", auth(c, token));
         try {
             con.setDoOutput(true);
             try (OutputStream os = con.getOutputStream()) {
@@ -366,8 +365,10 @@ final class Jellyfin {
     }
 
     /**
-     * One JSON call. Jellyfin wants the client named in {@code X-Emby-Authorization} on sign-in and
-     * takes the token in {@code X-Emby-Token} afterwards.
+     * One JSON call. Jellyfin names the client in {@code Authorization: MediaBrowser …} on sign-in
+     * and takes the token in that same header ({@code Token="…"}) afterwards. The legacy
+     * {@code X-Emby-Authorization} / {@code X-Emby-Token} headers are ignored by current Jellyfin,
+     * which made every call answer 400/401.
      */
     private static JSONObject request(String url, String method, String token, String body, Context c) throws Exception {
         HttpURLConnection con = (HttpURLConnection) new URL(url).openConnection();
@@ -375,8 +376,7 @@ final class Jellyfin {
         con.setReadTimeout(15000);
         con.setRequestMethod(method);
         con.setRequestProperty("Accept", "application/json");
-        con.setRequestProperty("X-Emby-Authorization", authHeader(c));
-        if (token != null && !token.isEmpty()) con.setRequestProperty("X-Emby-Token", token);
+        con.setRequestProperty("Authorization", auth(c, token));
         try {
             if (body != null) {
                 con.setDoOutput(true);
@@ -398,6 +398,12 @@ final class Jellyfin {
         String device = Settings.Secure.getString(c.getContentResolver(), Settings.Secure.ANDROID_ID);
         return "MediaBrowser Client=\"Hume\", Device=\"Android TV\", DeviceId=\"" + (device == null ? "hume" : device)
                 + "\", Version=\"" + version(c) + "\"";
+    }
+
+    /** The {@code Authorization} value: always the client identity, plus the token once signed in. */
+    private static String auth(Context c, String token) {
+        String h = authHeader(c);
+        return token == null || token.isEmpty() ? h : h + ", Token=\"" + token + "\"";
     }
 
     private static String version(Context c) {

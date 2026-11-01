@@ -19,7 +19,9 @@ been reworked around sharp artwork that never disappears. What changed, in detai
 - **Carousel**: Continue Watching first (Resume / Remove, expires after 7 days; apps that publish
   no artwork — Tubi — are pictured from JustWatch's catalogue by title, matched on run time, and
   fall back to the app's own icon; apps that publish no item id open their own search for the
-  title), then US news
+  title; MovieBox Pro publishes nothing at all, so its *Waiting to Watch* row is read off its own
+  screen instead, and Resume walks that row's cards (any title, any order, any length) to the one
+  whose own label matches and presses its Continue), then US news
   (national, your state, world) and rotating recommendations from your streaming services —
   JustWatch, TMDB, Stremio, or your own Jellyfin library, whose half-watched titles resume in
   Wholphin and can be removed from Continue Watching from the card. Goes

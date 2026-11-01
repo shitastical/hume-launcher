@@ -330,6 +330,13 @@ public class SettingsActivity extends Activity {
         });
         row("Access", () -> MediaWatchService.granted(this) ? "Allowed"
                 : Perms.listenerSupported(this) ? "Allow\u2026" : "Not on this TV", () -> Perms.requestListener(this));
+        // MovieBox Pro announces nothing, so its row is read off its own screen (see ScreenWatch),
+        // which needs Hume's accessibility switch rather than notification access.
+        if (Suggestions.installed(this, ScreenWatch.PKG)) {
+            row("MovieBox titles", () -> PowerService.instance != null ? "On"
+                            : Perms.accessibilityScreen(this) != null ? "Turn on\u2026" : "Not on this TV",
+                    () -> Perms.requestAccessibility(this));
+        }
         row("Apps", () -> {
             List<String> apps = MediaWatchService.Store.apps(this);
             if (apps.isEmpty()) return "\u203a";

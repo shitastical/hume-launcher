@@ -137,6 +137,25 @@ Full-screen artwork behind the dock while a dock app is focused. One carousel ho
    otherwise launched as before. **✕ Remove** drops it. Titles not played again for **7 days**
    expire.
 
+   **MovieBox Pro** announces nothing at all — no media session, no notification, no Watch Next
+   entry — so it is read the other way round: while it is the app in front, the titles on its own
+   **Waiting to Watch** row are taken from the labels that row draws, and each is pictured by name
+   from JustWatch. Only that row is read (browsing *Featured* or *Movies* is not watching, so those
+   cards are ignored), and reading a screen needs Hume's accessibility switch — Settings → Top
+   Shelf → **MovieBox titles** turns it on, the same switch that carries Power Off on TVs without
+   device admin. Because the row is the only record, these cards carry no progress bar; a title's
+   card follows the row, so it goes when MovieBox drops it from there (or after 7 days untouched).
+
+   **▶ Resume** there is a walk, not a lookup: MovieBox exposes no id for its own titles, so Hume
+   opens MovieBox, focuses the row's cards one at a time, reads the label each card draws, and stops
+   on the one whose name matches the card you pressed — then opens it and presses the item MovieBox
+   offers to play it (**Continue**, **Play**, or **Resume**, whichever it shows for that title).
+   Nothing is stored per title and nothing is assumed about the row's contents: no names, no count,
+   no order. A title added to *Waiting to Watch* tomorrow resumes the same as one there today, and
+   the walk follows the row past the screen's edge by scrolling it. The name compared is the one
+   MovieBox itself drew, so a title is found however it is spelled there — the only requirement is
+   that its card is on that row, which is where MovieBox keeps it.
+
    Settings → Top Shelf → **Apps** picks which apps appear on the carousel: a row for every
    app the feature works with — the streaming services titles open in, SmartTube, and the players
    it knows (YouTube, Plex, Jellyfin, Kodi) — not every app on the TV, since a file

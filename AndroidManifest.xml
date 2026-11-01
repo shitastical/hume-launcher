@@ -87,10 +87,12 @@
             </intent-filter>
         </receiver>
         <receiver android:name=".SleepReceiver" android:exported="false" />
+        <!-- Also carries ScreenWatch: MovieBox Pro publishes nothing, so its titles are read off
+             its own cards while it is the app in front (see ScreenWatch). -->
         <service
             android:name=".PowerService"
             android:exported="true"
-            android:label="Hume Launcher – Power Off"
+            android:label="Hume Launcher – Power Off &amp; Continue Watching"
             android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
             <intent-filter>
                 <action android:name="android.accessibilityservice.AccessibilityService" />

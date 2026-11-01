@@ -1874,10 +1874,13 @@ public class MainActivity extends Activity {
     void applyHeroInfo(Suggestions.Item it, Bitmap logo, int dir) {
         boolean news = "news".equals(it.type);
         if (removeSelected) selectRemove(false);
-        heroRemove.setVisibility(canRemove(it) && shelfView.isFocused() ? View.VISIBLE : View.GONE);
+        // The capsules belong to a focused carousel, not to an idle one: idle leaves only the title
+        // and summary up, so a slide turning over underneath must not bring either capsule back.
+        boolean caps = shelfView.isFocused() && !idle;
+        heroRemove.setVisibility(canRemove(it) && caps ? View.VISIBLE : View.GONE);
         if (shelfView.isFocused()) {
             heroButton.setVisibility(news ? View.GONE : View.VISIBLE);
-            if (!news) heroButton.setAlpha(1f);
+            if (!news) heroButton.setAlpha(caps ? 1f : 0f);
         }
         Ui.textSize(heroTitle, news ? 26 : 36);  // headlines are long: smaller, up to four lines
         heroTitle.setMaxLines(news ? 4 : 2);
@@ -2282,6 +2285,9 @@ public class MainActivity extends Activity {
         // on the app's home screen, which is all "Resume" used to do.
         String pkg = it.pkg;
         if (!it.mid.isEmpty() && Suggestions.start(this, resumeIntent(it, pkg))) return;
+        // MovieBox exports a per-title link, but only keyed on its own catalogue id, which it never
+        // publishes; its cards are the handle, so ScreenWatch walks to this one and presses CONTINUE.
+        if (ScreenWatch.PKG.equals(pkg) && PowerService.instance != null) ScreenWatch.resume(it.title);
         // Apps that publish no id (Tubi sends only a title) can still be opened on the title
         // itself, in their own search; only when they have no such link does the app just open.
         Intent onTitle = Suggestions.searchLink(pkg, it.title);
@@ -3769,7 +3775,10 @@ public class MainActivity extends Activity {
         heroDots.animate().withLayer().translationY(dp(4)).setDuration(900).setInterpolator(EASE).start();
         weatherCard.animate().alpha(0f).setDuration(500).start();
         switcher.animate().alpha(0f).setDuration(500).start();
+        // Both capsules go: fading only Resume left Remove floating over the artwork on its own.
+        if (removeSelected) selectRemove(false);
         heroButton.animate().alpha(0f).setDuration(300).start();
+        heroRemove.animate().alpha(0f).setDuration(300).start();
         heroOverview.animate().cancel();
         heroOverview.setVisibility(heroOverview.getText().length() > 0 ? View.VISIBLE : View.GONE);
         heroOverview.animate().alpha(0.85f).setDuration(600).start();
@@ -3789,6 +3798,10 @@ public class MainActivity extends Activity {
         switcher.animate().alpha(folderMode ? 0f : clockAlpha()).setDuration(350).start();
         if (shelfView.isFocused()) {
             heroButton.animate().alpha(1f).setDuration(300).start();
+            // Remove returns with Resume: idle faded both, and a slide during idle may have hidden
+            // this one outright, so its visibility is set here rather than left to applyHeroInfo.
+            heroRemove.setVisibility(heroIsContinue() ? View.VISIBLE : View.GONE);
+            heroRemove.animate().alpha(1f).setDuration(300).start();
             handler.removeCallbacks(heroAdvance);  // browsing by hand: no auto-advance
         }
         if (!idleOverviewShown && !heroIsNews()) {

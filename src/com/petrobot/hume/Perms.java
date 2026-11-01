@@ -123,6 +123,29 @@ final class Perms {
                 "adb shell cmd notification allow_listener com.petrobot.hume/com.petrobot.hume.MediaWatchService");
     }
 
+    /**
+     * Turns on Hume's accessibility switch. Power Off and the Sleep Timer use it where device admin
+     * is missing, and Continue Watching uses it to read MovieBox Pro's cards (ScreenWatch), since that
+     * app publishes nothing about what it plays.
+     */
+    static void requestAccessibility(Activity a) {
+        if (PowerService.instance != null) return;
+        Intent acc = accessibilityScreen(a);
+        if (acc == null) {
+            lastResort(a, "MovieBox titles",
+                    "adb shell settings put secure enabled_accessibility_services com.petrobot.hume/com.petrobot.hume.PowerService");
+            return;
+        }
+        new AlertDialog.Builder(a, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+                .setTitle("Turn on MovieBox titles")
+                .setMessage("MovieBox doesn't tell the TV what you're watching, so Hume has to read the titles on its "
+                        + "Continue Watching row. In the next screen, choose \u201cHume Launcher \u2013 Power Off & "
+                        + "Continue Watching\u201d and turn it on. It also lets Hume put the TV to sleep, and reads "
+                        + "nothing but MovieBox's own cards.")
+                .setPositiveButton("Open Accessibility", (d, w) -> tryStart(a, acc))
+                .setNegativeButton("Cancel", null).show();
+    }
+
     /** Starts a system screen if the TV really has it (many TVs map settings actions to empty stubs). */
     private static boolean tryStart(Activity a, Intent i) {
         ComponentName cn = i.resolveActivity(a.getPackageManager());

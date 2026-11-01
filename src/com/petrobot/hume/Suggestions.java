@@ -465,7 +465,13 @@ final class Suggestions {
 
     static final String JW_SEARCH = "query S($country: Country!, $language: Language!, $first: Int!, $filter: TitleFilter) {"
             + " popularTitles(country: $country, filter: $filter, first: $first, sortBy: POPULAR, sortRandomSeed: 0) {"
-            + " edges { node { content(country: $country, language: $language) { title runtime backdrops { backdropUrl } } } } } }";
+            + " edges { node { content(country: $country, language: $language) {"
+            // __typename is how a series is told from a film of the same name ("Mystery Science
+            // Theater 3000" is both); JustWatch has no other field for it on this type.
+            + " title __typename runtime backdrops { backdropUrl } } } } } }";
+
+    /** What a title known only by name is: not known, a film, or a show. */
+    static final int KIND_ANY = 0, KIND_MOVIE = 1, KIND_SHOW = 2;
 
     /**
      * Poster art for a title known only by name: a Continue Watching card from an app that publishes
@@ -480,6 +486,15 @@ final class Suggestions {
      * @param durMs how long the item is in the session, or 0 if unknown
      */
     static String poster(String title, long durMs) {
+        return poster(title, durMs, KIND_ANY);
+    }
+
+    /**
+     * The same lookup, told what the title is when the app's own screen said so (MovieBox draws a
+     * season/episode badge on its shows and nothing on its films). The kind settles namesakes the
+     * length cannot: an app that publishes no duration leaves only the name to match on.
+     */
+    static String poster(String title, long durMs, int kind) {
         if (title == null || title.trim().isEmpty()) return "";
         try {
             JSONObject filter = new JSONObject().put("searchQuery", title.trim());
@@ -495,13 +510,20 @@ final class Suggestions {
                 JSONObject ct = edges.getJSONObject(i).getJSONObject("node").getJSONObject("content");
                 JSONArray bds = ct.optJSONArray("backdrops");
                 if (bds == null || bds.length() == 0) continue;
+                String type = ct.optString("__typename");
+                if (kind == KIND_MOVIE && !type.startsWith("Movie")) continue;
+                if (kind == KIND_SHOW && !type.startsWith("Show")) continue;
                 if (plainTitle(ct.optString("title")).equals(want)) named.add(ct);
             }
             JSONObject best = null;
             if (minutes <= 0) {
-                // Nothing to check a length against (a live stream, say): believe a name only when
-                // the catalogue has it once, rather than guess between its namesakes.
-                best = named.size() == 1 ? named.get(0) : null;
+                // Nothing to check a length against (a live stream, or a card read off an app's own
+                // screen): believe a name only when the catalogue has it once, rather than guess
+                // between its namesakes — unless the app said what it is. Then the kind has already
+                // ruled out every namesake of the other kind, and JustWatch lists what is left in
+                // popularity order, so the first is the title a viewer most likely meant.
+                best = named.size() == 1 ? named.get(0)
+                        : kind == KIND_ANY || named.isEmpty() ? null : named.get(0);
             } else {
                 double bestOff = Double.MAX_VALUE;
                 for (JSONObject ct : named) {
@@ -524,10 +546,18 @@ final class Suggestions {
         }
     }
 
-    /** A title to compare on: case, punctuation, a leading "the" and a trailing year taken out. */
+    /**
+     * A title to compare on: case, punctuation, a leading "the" and a trailing year taken out.
+     *
+     * <p>A group separator inside a number is not punctuation between words, though: Tubi calls it
+     * "House of 1,000 Corpses" and the catalogue calls it "House of 1000 Corpses", and reading the
+     * comma as a word break made those two different names. Thousands written with a space
+     * ("1 000", the narrow no-break spaces included) are folded the same way.
+     */
     static String plainTitle(String t) {
         if (t == null) return "";
         String s = t.toLowerCase().replaceAll("\\(\\s*\\d{4}\\s*\\)", " ")
+                .replaceAll("(?<=\\d)[,.'\u2019\u00A0\u202F\u2009 ](?=\\d)", "")
                 .replaceAll("[^a-z0-9]+", " ").trim();
         if (s.startsWith("the ")) s = s.substring(4);
         return s;
