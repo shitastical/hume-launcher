@@ -33,8 +33,11 @@ final class ScreenWatch {
             ID_ROW = "row_content";
     /** The one row that is history rather than browsing: MovieBox's "Waiting to Watch". */
     private static final String WATCHING = "waiting to watch";
-    /** How long a resume may take: opening the app to playing the title takes a few seconds. */
-    private static final long RESUME_MS = 25000;
+    /**
+     * How long a resume may take. Opening the app to playing the title takes a few seconds; the
+     * allowance is for a long row, since a card costs two moves and a row of forty is still walked.
+     */
+    private static final long RESUME_MS = 40000;
     /**
      * The labels MovieBox puts on the item that plays a title on its card's menu, in the order they
      * are tried: a title part-watched offers CONTINUE, one not started offers PLAY, shows RESUME.
@@ -43,6 +46,8 @@ final class ScreenWatch {
     private static final String[] PLAY_WORDS = {"CONTINUE", "RESUME", "PLAY"};
     /** Rows longer than this many screens are walked no further; each scroll moves a full screen. */
     private static final int SCROLLS = 6;
+    /** Bounds the rewind to the row's start; a row that will not rewind is walked from where it is. */
+    private static final int REWINDS = 30;
 
     private static final Handler handler = new Handler(Looper.getMainLooper());
     private static AccessibilityService service;
@@ -103,7 +108,8 @@ final class ScreenWatch {
      */
     private static String want;
     private static long wantUntil;
-    private static int wantStep, wantScrolled, wantBacked, wantAt, wantWaits;
+    private static int wantStep, wantScrolled, wantRewound, wantBacked, wantAt, wantWaits;
+    private static boolean wantRegained;
 
     /**
      * Asks MovieBox, once it is open, to resume {@code title}: walk its Continue Watching row until
@@ -115,7 +121,8 @@ final class ScreenWatch {
         if (title == null || title.trim().isEmpty()) return;
         want = plain(title);
         wantUntil = System.currentTimeMillis() + RESUME_MS;
-        wantStep = wantScrolled = wantBacked = wantAt = wantWaits = 0;
+        wantStep = wantScrolled = wantRewound = wantBacked = wantAt = wantWaits = 0;
+        wantRegained = false;
         handler.removeCallbacks(drive);
         handler.postDelayed(drive, 600);
     }
@@ -154,17 +161,27 @@ final class ScreenWatch {
         }
         AccessibilityNodeInfo row = rows.get(0);
         if (wantStep == 0) {
-            // The walk starts at the row's first card, so every card before the one MovieBox happens
-            // to open on is covered too: which card holds focus on launch is wherever it was left.
-            List<AccessibilityNodeInfo> first = children(row);
-            if (first.isEmpty()) {
+            // MovieBox reopens its row wherever it was left, and only the cards built around that
+            // spot are readable. The walk goes left to right, so the row is rewound to its own
+            // first card first: otherwise a title earlier in the row — one added since, say —
+            // would sit behind the walk and never be visited.
+            if (wantRewound < REWINDS
+                    && row.performAction(AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD)) {
+                wantRewound++;
                 again();
                 return;
             }
+            // The walk starts at the earliest card in the row that takes focus, so every card from
+            // there on is covered, whether or not a card before it is a card at all (a banner, a
+            // spacer, a "see all" tile).
+            int start = focusFirst(children(row));
+            if (start < 0) {
+                again();  // the row is still being laid out
+                return;
+            }
             wantStep = 1;
-            wantAt = 0;
+            wantAt = start;
             wantWaits = 0;
-            first.get(0).performAction(AccessibilityNodeInfo.ACTION_FOCUS);
             again();
             return;
         }
@@ -195,6 +212,18 @@ final class ScreenWatch {
                     return;
                 }
                 wantWaits = 0;
+                // Focus can sit off the row entirely (a nav strip, a banner left focused): a card
+                // that takes it will name itself, so the walk goes on from there instead of
+                // scrolling past cards it has not read. Once only, so this cannot become a loop.
+                if (!wantRegained) {
+                    wantRegained = true;
+                    int restart = focusFirst(cards);
+                    if (restart >= 0) {
+                        wantAt = restart;
+                        again();
+                        return;
+                    }
+                }
                 if (more(row, cards)) {
                     again();
                     return;
@@ -244,6 +273,14 @@ final class ScreenWatch {
         wantWaits = 0;
         String now = firstLabel(children(row));
         return now.isEmpty() || !now.equals(was);
+    }
+
+    /** Focuses the earliest card that will take it, returning its place in the row, or -1. */
+    private static int focusFirst(List<AccessibilityNodeInfo> cards) {
+        for (int i = 0; i < cards.size(); i++) {
+            if (cards.get(i).performAction(AccessibilityNodeInfo.ACTION_FOCUS)) return i;
+        }
+        return -1;
     }
 
     /** The first card in the row that has been given a name, empty if none has yet. */
