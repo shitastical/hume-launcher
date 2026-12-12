@@ -2287,13 +2287,27 @@ public class MainActivity extends Activity {
         if (!it.mid.isEmpty() && Suggestions.start(this, resumeIntent(it, pkg))) return;
         // MovieBox exports a per-title link, but only keyed on its own catalogue id, which it never
         // publishes; its cards are the handle, so ScreenWatch walks to this one and presses CONTINUE.
-        if (ScreenWatch.PKG.equals(pkg) && PowerService.instance != null) ScreenWatch.resume(it.title);
+        // Pressing inside another app is what Hume's accessibility switch is for, and installing Hume
+        // switches it off: with it off nothing can be pressed, so opening MovieBox would look like a
+        // resume that did nothing. Say what is missing, and leave the app closed until it is on.
+        if (ScreenWatch.PKG.equals(pkg)) {
+            if (PowerService.instance == null) {
+                Perms.requestAccessibility(this);
+                return;
+            }
+            ScreenWatch.resume(it.title);
+        }
         // Apps that publish no id (Tubi sends only a title) can still be opened on the title
         // itself, in their own search; only when they have no such link does the app just open.
         Intent onTitle = Suggestions.searchLink(pkg, it.title);
         if (onTitle != null && Suggestions.start(this, onTitle)) return;
         Intent i = getPackageManager().getLeanbackLaunchIntentForPackage(pkg);
         if (i == null) i = getPackageManager().getLaunchIntentForPackage(pkg);
+        // MovieBox reopens in whatever state it was last left in. Resuming means its own first
+        // screen, so a title's page or the player is cleared instead of staying in front of the row.
+        if (i != null && ScreenWatch.PKG.equals(pkg)) {
+            i.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+        }
         if (i != null) Suggestions.start(this, i);
     }
 
